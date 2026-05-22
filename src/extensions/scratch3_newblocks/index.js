@@ -3,25 +3,84 @@ const BlockType = require('../../extension-support/block-type');
 const Cast = require('../../util/cast');
 const log = require('../../util/log');
 
+// 接続先を変えたい場合はここを編集
+const UNITY_WS_URL = 'ws://localhost:8080';
+
 class Scratch3NewBlocks {
     constructor(runtime) {
         this.runtime = runtime;
 
-        // --- 内部状態 ---
-        this._waiting = false;      // scan/talk のレスポンス待ち
-        this._response = null;      // 応答メッセージ
-        this.lastMessage = '';      // 最後に受信したメッセージ
-
-        this.ws = null;
-    }
-
-    /** 内部状態初期化 */
-    _resetState() {
+        this._ready = false;
         this._waiting = false;
         this._response = null;
-        this.lastMessage = '';
+        this.lastReply = '';
+        this.lastCamera = '';
 
-        log.info("🔥 Scratch extension internal state has been reset.");
+        this.wsOrder    = null;
+        this.wsResponse = null;
+        this.wsReply    = null;
+        this.wsCamera   = null;
+
+        // 緑の旗が押されたときに自動接続
+        this.runtime.on('PROJECT_START', () => this._autoConnect());
+    }
+
+    _resetState() {
+        this._ready   = false;
+        this._waiting = false;
+        this._response = null;
+        this.lastReply  = '';
+        this.lastCamera = '';
+    }
+
+    async _autoConnect() {
+        this._resetState();
+
+        [this.wsOrder, this.wsResponse, this.wsReply, this.wsCamera].forEach(ws => {
+            if (ws) try { ws.close(); } catch (e) {}
+        });
+
+        log.info(`🔌 Auto-connecting to: ${UNITY_WS_URL}`);
+
+        this.wsOrder    = new window.WebSocket(`${UNITY_WS_URL}/unity/order`);
+        this.wsResponse = new window.WebSocket(`${UNITY_WS_URL}/unity/response`);
+        this.wsReply    = new window.WebSocket(`${UNITY_WS_URL}/unity/reply`);
+        this.wsCamera   = new window.WebSocket(`${UNITY_WS_URL}/unity/camera`);
+
+        this.wsOrder.onopen  = () => log.info('🟢 order 接続成功');
+        this.wsOrder.onerror = (e) => log.error('🔴 order エラー:', e);
+        this.wsOrder.onclose = () => log.warn('🟡 order 切断');
+
+        this.wsResponse.onopen  = () => log.info('🟢 response 接続成功');
+        this.wsResponse.onerror = (e) => log.error('🔴 response エラー:', e);
+        this.wsResponse.onclose = () => log.warn('🟡 response 切断');
+        this.wsResponse.onmessage = (e) => {
+            log.info('📩 response 受信: ' + e.data);
+            if (this._waiting) {
+                this._response = e.data;
+            }
+        };
+
+        this.wsReply.onopen  = () => log.info('🟢 reply 接続成功');
+        this.wsReply.onerror = (e) => log.error('🔴 reply エラー:', e);
+        this.wsReply.onclose = () => log.warn('🟡 reply 切断');
+        this.wsReply.onmessage = (e) => {
+            this.lastReply = e.data;
+            log.info('📩 reply 受信: ' + e.data);
+        };
+
+        this.wsCamera.onopen  = () => log.info('🟢 camera 接続成功');
+        this.wsCamera.onerror = (e) => log.error('🔴 camera エラー:', e);
+        this.wsCamera.onclose = () => log.warn('🟡 camera 切断');
+        this.wsCamera.onmessage = (e) => {
+            this.lastCamera = e.data;
+        };
+
+        // 接続確立を待ってから指示ブロックを解放
+        log.info('⏳ Waiting 1 sec for stable connection...');
+        await new Promise(res => setTimeout(res, 1000));
+        this._ready = true;
+        log.info('✅ Ready. Blocks are now unlocked.');
     }
 
     getInfo() {
@@ -29,34 +88,25 @@ class Scratch3NewBlocks {
             id: 'newblocks',
             name: 'For Unity',
             blocks: [
-                {
-                    opcode: 'connect',
-                    blockType: BlockType.COMMAND,
-                    text: 'connect [url] に接続',
-                    arguments: {
-                        url: { type: ArgumentType.STRING, defaultValue: "ws://localhost:8080/unity" }
-                    }
-                },
-                {
-                    opcode: 'sendMessage',
-                    blockType: BlockType.COMMAND,
-                    text: 'debug[msg] を送信',
-                    arguments: {
-                        msg: { type: ArgumentType.STRING, defaultValue: "Hello" }
-                    }
-                },
-                {
-                    opcode: 'getLastMessage',
-                    blockType: BlockType.REPORTER,
-                    text: '受信したメッセージ'
-                },
-                {
-                    opcode: 'clearLastMessage',
-                    blockType: BlockType.COMMAND,
-                    text: '受信メッセージをクリア'
-                },
-
-                // --- 即時送信 ---
+                // {
+                //     opcode: 'sendMessage',
+                //     blockType: BlockType.COMMAND,
+                //     text: 'debug [msg] を送信',
+                //     arguments: {
+                //         msg: { type: ArgumentType.STRING, defaultValue: 'Hello' }
+                //     }
+                // },
+                // {
+                //     opcode: 'getLastMessage',
+                //     blockType: BlockType.REPORTER,
+                //     text: '受信したメッセージ'
+                // },
+                // {
+                //     opcode: 'clearLastMessage',
+                //     blockType: BlockType.COMMAND,
+                //     text: '受信メッセージをクリア'
+                // },
+                // --- /unity/order 送信 + /unity/response 待機 ---
                 {
                     opcode: 'sendMove',
                     blockType: BlockType.COMMAND,
@@ -73,137 +123,79 @@ class Scratch3NewBlocks {
                         VALUE: { type: ArgumentType.NUMBER, defaultValue: 90 }
                     }
                 },
-
-                // --- 応答待ちブロック ---
-                {
-                    opcode: 'sendScan',
-                    blockType: BlockType.COMMAND,
-                    text: '前方をスキャンする'
-                },
                 {
                     opcode: 'sendTalk',
                     blockType: BlockType.COMMAND,
                     text: '[MSG] としゃべる',
                     arguments: {
-                        MSG: { type: ArgumentType.STRING, defaultValue: "hello" }
+                        MSG: { type: ArgumentType.STRING, defaultValue: 'hello' }
                     }
                 },
                 {
-                    opcode: 'sendOpen',
-                    blockType: BlockType.COMMAND,
-                    text: 'アームを開く'
+                    opcode: 'getCamera',
+                    blockType: BlockType.REPORTER,
+                    text: 'カメラの値'
                 },
-                {
-                    opcode: 'sendClose',
-                    blockType: BlockType.COMMAND,
-                    text: 'アームを閉じる'
-                },                
-                {
-                    opcode: 'sendUp',
-                    blockType: BlockType.COMMAND,
-                    text: 'アームを上げる'
-                },
-                {
-                    opcode: 'sendDown',
-                    blockType: BlockType.COMMAND,
-                    text: 'アームを下げる'
-                },                
+                // --- /unity/order 即時送信 ---
+                // {
+                //     opcode: 'sendOpen',
+                //     blockType: BlockType.COMMAND,
+                //     text: 'アームを開く'
+                // },
+                // {
+                //     opcode: 'sendClose',
+                //     blockType: BlockType.COMMAND,
+                //     text: 'アームを閉じる'
+                // },
+                // {
+                //     opcode: 'sendUp',
+                //     blockType: BlockType.COMMAND,
+                //     text: 'アームを上げる'
+                // },
+                // {
+                //     opcode: 'sendDown',
+                //     blockType: BlockType.COMMAND,
+                //     text: 'アームを下げる'
+                // }
             ]
         };
     }
 
-    writeLog(args) {
-        const text = Cast.toString(args.TEXT);
-        log.log(text);
+    // sendMessage({ msg }, util) {
+    //     if (!this._ready) return util.yield();
+    //     if (this.wsOrder && this.wsOrder.readyState === window.WebSocket.OPEN) {
+    //         this.wsOrder.send(msg);
+    //         log.info('debug送信: ' + msg);
+    //     } else {
+    //         log.warn('WebSocketが未接続です');
+    //     }
+    // }
+
+    // getLastMessage() {
+    //     return this.lastReply || '';
+    // }
+
+    // clearLastMessage() {
+    //     this.lastReply = '';
+    // }
+
+    getCamera() {
+        return this.lastCamera || '';
     }
 
-    /** 接続処理（内部状態リセット + 1秒待機つき） */
-    async connect(args) {
-        const url = Cast.toString(args.url);
-
-        log.info(`🔌 Connecting to: ${url}`);
-
-        // 内部状態リセット
-        this._resetState();
-
-        // 既存の WebSocket があれば閉じる
-        if (this.ws) {
-            try { this.ws.close(); } catch (e) {}
-        }
-
-        // 新しい WebSocket
-        this.ws = new window.WebSocket(url);
-
-        this.ws.onopen = () => log.info('🟢 WebSocket 接続成功');
-
-        this.ws.onerror = (err) => log.error('🔴 WebSocketエラー:', err);
-
-        this.ws.onclose = () => log.warn('🟡 WebSocketが閉じられました');
-
-        // --- メッセージ受信 ---
-        this.ws.onmessage = (e) => {
-            const msg = e.data;
-            this.lastMessage = msg;
-            log.info('📩 受信: ' + msg);
-
-            if (this._waiting) {
-                this._response = msg;  // 応答を保存
-            }
-        };
-
-        // --- 接続後 1 秒待つ ---
-        log.info("⏳ Waiting 1 sec for stable connection...");
-        await new Promise(res => setTimeout(res, 1000));
-        log.info("✅ Ready after 1 sec wait.");
-    }
-
-    sendMessage({ msg }) {
-        if (this.ws && this.ws.readyState === window.WebSocket.OPEN) {
-            this.ws.send(msg);
-            log.info('送信: ' + msg);
-        } else {
-            log.warn('WebSocketが未接続です');
-        }
-    }
-
-    getLastMessage() {
-        return this.lastMessage || '';
-    }
-
-    clearLastMessage() {
-        this.lastMessage = '';
-    }
-
-    // --- 即時送信 ----------
-    sendMove(args) {
-        const value = Cast.toNumber(args.VALUE);
-        this._sendNow(`move:${value}`);
-    }
-
-    sendTurn(args) {
-        const value = Cast.toNumber(args.VALUE);
-        this._sendNow(`turn:${value}`);
-    }
-
-    _sendNow(message) {
-        if (this.ws && this.ws.readyState === window.WebSocket.OPEN) {
-            this.ws.send(message);
-            log.info(`送信: ${message}`);
-        } else {
-            log.warn('WebSocketが未接続です');
-        }
-    }
-
-    // --- 共通：送信して応答を待つ ----------
+    // /unity/order に送信して /unity/response を待つ
     _sendAndWait(message, util) {
+        // _ready になるまで全ブロック待機
+        if (!this._ready) {
+            return util.yield();
+        }
 
-        // 初回呼び出し
         if (!this._waiting) {
             this._waiting = true;
             this._response = null;
 
-            if (this.ws && this.ws.readyState === window.WebSocket.OPEN) {
-                this.ws.send(message);
+            if (this.wsOrder && this.wsOrder.readyState === window.WebSocket.OPEN) {
+                this.wsOrder.send(message);
                 log.info(`送信: ${message}`);
             } else {
                 log.warn('WebSocketが未接続です');
@@ -212,44 +204,55 @@ class Scratch3NewBlocks {
             }
         }
 
-        // まだ応答が来ていない → 再開待ち
         if (this._response === null) {
             return util.yield();
         }
-
-        // 応答が来た → 終了
-        this.lastMessage = this._response;
 
         this._waiting = false;
         this._response = null;
     }
 
-    sendScan(args, util) {
-        return this._sendAndWait("scan", util);
+    sendMove(args, util) {
+        const value = Cast.toNumber(args.VALUE);
+        return this._sendAndWait(`move:${value}`, util);
+    }
+
+    sendTurn(args, util) {
+        const value = Cast.toNumber(args.VALUE);
+        return this._sendAndWait(`turn:${value}`, util);
     }
 
     sendTalk(args, util) {
         const msg = Cast.toString(args.MSG);
         return this._sendAndWait(`talk:${msg}`, util);
     }
-    // --- アーム操作（即時送信） ----------
-　　sendOpen() {
-    　　this._sendNow("open");
-　　}
 
-　　sendClose() {
-    　　this._sendNow("close");
-　　}
+    // /unity/order に即時送信（_ready 待機あり）
+    // _sendNow(message, util) {
+    //     if (!this._ready) return util.yield();
+    //     if (this.wsOrder && this.wsOrder.readyState === window.WebSocket.OPEN) {
+    //         this.wsOrder.send(message);
+    //         log.info(`送信: ${message}`);
+    //     } else {
+    //         log.warn('WebSocketが未接続です');
+    //     }
+    // }
 
-　　sendUp() {
-    　　this._sendNow("up");
-　　}
+    // sendOpen(args, util) {
+    //     return this._sendNow('open', util);
+    // }
 
-　　sendDown() {
-    　　this._sendNow("down");
-　　}
+    // sendClose(args, util) {
+    //     return this._sendNow('close', util);
+    // }
 
+    // sendUp(args, util) {
+    //     return this._sendNow('up', util);
+    // }
+
+    // sendDown(args, util) {
+    //     return this._sendNow('down', util);
+    // }
 }
 
 module.exports = Scratch3NewBlocks;
-
