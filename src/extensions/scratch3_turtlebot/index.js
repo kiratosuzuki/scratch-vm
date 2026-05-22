@@ -86,8 +86,54 @@ class Scratch3TurtleBot {
     getInfo() {
         return {
             id: 'turtlebot',
-            name: 'For Unity',
+            name: formatMessage({
+                id: 'turtlebot.categoryName',
+                default: 'TurtleBot'
+            }),
+            showStatusButton: true,
+            menuIconURI: iconURI,
+            blockIconURI: iconURI,
+            colour: '#58ACFA',
+            colourSecondary: '#2E9AFE',
+            colourTertiary: '#0080FF',
             blocks: [
+                // とりあえず枠組みのブロックを用意
+                    {
+                    opcode: 'setROSIP',
+                    text: formatMessage({id: 'turtlebot.setROSIP', default: '[TURTLEBOT_NAME] に接続する'}),
+                    blockType: BlockType.COMMAND,
+                    arguments: { TURTLEBOT_NAME: {type:ArgumentType.STRING, menu:'TURTLEBOT_NAME', defaultValue:"TurtleBot"}}
+                    },
+                    {
+                    opcode: 'closeROSIP',
+                    text: formatMessage({id: 'turtlebot.closeROSIP', default: '[TURTLEBOT_NAME] を切断する'}),
+                    blockType: BlockType.COMMAND,
+                    arguments: { TURTLEBOT_NAME: {type:ArgumentType.STRING, menu:'TURTLEBOT_NAME', defaultValue:"TurtleBot"}}
+                    },
+                    {
+                        opcode: 'stopMotion',
+                        text: formatMessage({id: 'turtlebot.stopMotion', default: 'TurtleBotの動きを止める'}),
+                        blockType: BlockType.COMMAND,
+                        arguments: {}
+                    },  
+                    {
+                        opcode: 'pushButton',
+                        text: formatMessage({id: 'turtlebot.pushButton', default: '[TURTLEBOT_BUTTON] のボタンが押された時'}),
+                        blockType: BlockType.HAT,
+                        arguments: { TURTLEBOT_BUTTON: {type:ArgumentType.STRING, menu:'TURTLEBOT_BUTTON', defaultValue:"0"}}
+                    },
+                    {
+                        opcode: 'pubLED',
+                        text: formatMessage({id: 'turtlebot.pubLED', default: 'LEDを [TURTLEBOT_LED] にする'}),
+                        blockType: BlockType.COMMAND,
+                        arguments: { TURTLEBOT_LED: {type:ArgumentType.STRING, menu:'TURTLEBOT_LED', defaultValue:"消灯"}}
+                    },      
+                    {
+                        opcode: 'pubOdome_Initialize',
+                        text: formatMessage({id: 'turtlebot.pubOdome_Initialize', default: 'TurtleBotの位置と角度の記録を初期化'}),
+                        blockType: BlockType.COMMAND,
+                        arguments: {}
+                    },                                
                 // {
                 //     opcode: 'sendMessage',
                 //     blockType: BlockType.COMMAND,
@@ -110,7 +156,7 @@ class Scratch3TurtleBot {
                 {
                     opcode: 'pubGo_straight',
                     blockType: BlockType.COMMAND,
-                    text: '[GO_STRAIGHT] cm前へ進む',
+                    text: '[GO_STRAIGHT] cm進む',
                     arguments: {
                         GO_STRAIGHT: { type: ArgumentType.NUMBER, defaultValue:15}
                     }
@@ -118,23 +164,23 @@ class Scratch3TurtleBot {
                 {
                     opcode: 'pubAngle',
                     blockType: BlockType.COMMAND,
-                    text: '[angle] 度回転する',
+                    text: '[TURTLEBOT_ANGLE] に角度を指定',
                     arguments: {
-                        angle: { type: ArgumentType.NUMBER, defaultValue: 90 }
+                        TURTLEBOT_ANGLE: { type: ArgumentType.NUMBER, defaultValue: 90 }
                     }
                 },
                 {
                     opcode: 'pubSpeech',
                     blockType: BlockType.COMMAND,
-                    text: '[WORD] としゃべる',
+                    text: '[WORD] と発話する',
                     arguments: {
-                        WORD: { type: ArgumentType.STRING, defaultValue: 'hello' }
+                        WORD: { type: ArgumentType.STRING, defaultValue: 'こんにちわ' }
                     }
                 },
                 {
                     opcode: 'getCamera',
                     blockType: BlockType.REPORTER,
-                    text: 'カメラの値'
+                    text: 'QRコードの言葉'
                 },
                 // --- /unity/order 即時送信 ---
                 // {
@@ -157,6 +203,7 @@ class Scratch3TurtleBot {
                 //     blockType: BlockType.COMMAND,
                 //     text: 'アームを下げる'
                 // }
+
             ]
         };
     }
@@ -253,6 +300,28 @@ class Scratch3TurtleBot {
     // sendDown(args, util) {
     //     return this._sendNow('down', util);
     // }
+
+    setROSIP(args, util) {
+        pass;
+    }
+    closeROSIP(args, util) {
+        pass;
+    }
+    stopMotion(args, util) {
+        pass;
+    }
+    setROSIP(args, util) {
+        pass;
+    }
+    setROSIP(args, util) {
+        pass;
+    }
+    setROSIP(args, util) {
+        pass;
+    }
+    setROSIP(args, util) {
+        pass;
+    }
 }
 
 module.exports = Scratch3TurtleBot;
