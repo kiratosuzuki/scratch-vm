@@ -2,6 +2,7 @@ const ArgumentType = require('../../extension-support/argument-type');
 const BlockType = require('../../extension-support/block-type');
 const Cast = require('../../util/cast');
 const log = require('../../util/log');
+const formatMessage = require('format-message');
 
 // 接続先を変えたい場合はここを編集
 const UNITY_WS_URL = 'ws://localhost:8080';
@@ -14,7 +15,8 @@ class Scratch3TurtleBot {
         this._waiting = false;
         this._response = null;
         this.lastReply = '';
-        this.lastCamera = '';
+        this.lastQrrecod = '';
+        this.lastImageColor = '';
 
         this.wsOrder    = null;
         this.wsResponse = null;
@@ -29,8 +31,9 @@ class Scratch3TurtleBot {
         this._ready   = false;
         this._waiting = false;
         this._response = null;
-        this.lastReply  = '';
-        this.lastCamera = '';
+        this.lastReply      = '';
+        this.lastQrrecod    = '';
+        this.lastImageColor = '';
     }
 
     async _autoConnect() {
@@ -72,8 +75,18 @@ class Scratch3TurtleBot {
         this.wsCamera.onopen  = () => log.info('🟢 camera 接続成功');
         this.wsCamera.onerror = (e) => log.error('🔴 camera エラー:', e);
         this.wsCamera.onclose = () => log.warn('🟡 camera 切断');
+        const COLOR_NAMES = ['赤', '青', '水', '紫', '緑', '黒', '黄'];
         this.wsCamera.onmessage = (e) => {
-            this.lastCamera = e.data;
+            if (e.data === 'none') {
+                this.lastImageColor = '';
+                this.lastQrrecod    = '';
+            } else if (COLOR_NAMES.includes(e.data)) {
+                this.lastImageColor = e.data;
+                this.lastQrrecod    = '';
+            } else {
+                this.lastQrrecod    = e.data;
+                this.lastImageColor = '';
+            }
         };
 
         // 接続確立を待ってから指示ブロックを解放
@@ -91,68 +104,11 @@ class Scratch3TurtleBot {
                 default: 'TurtleBot'
             }),
             showStatusButton: true,
-            menuIconURI: iconURI,
-            blockIconURI: iconURI,
             colour: '#58ACFA',
             colourSecondary: '#2E9AFE',
             colourTertiary: '#0080FF',
             blocks: [
                 // とりあえず枠組みのブロックを用意
-                    {
-                    opcode: 'setROSIP',
-                    text: formatMessage({id: 'turtlebot.setROSIP', default: '[TURTLEBOT_NAME] に接続する'}),
-                    blockType: BlockType.COMMAND,
-                    arguments: { TURTLEBOT_NAME: {type:ArgumentType.STRING, menu:'TURTLEBOT_NAME', defaultValue:"TurtleBot"}}
-                    },
-                    {
-                    opcode: 'closeROSIP',
-                    text: formatMessage({id: 'turtlebot.closeROSIP', default: '[TURTLEBOT_NAME] を切断する'}),
-                    blockType: BlockType.COMMAND,
-                    arguments: { TURTLEBOT_NAME: {type:ArgumentType.STRING, menu:'TURTLEBOT_NAME', defaultValue:"TurtleBot"}}
-                    },
-                    {
-                        opcode: 'stopMotion',
-                        text: formatMessage({id: 'turtlebot.stopMotion', default: 'TurtleBotの動きを止める'}),
-                        blockType: BlockType.COMMAND,
-                        arguments: {}
-                    },  
-                    {
-                        opcode: 'pushButton',
-                        text: formatMessage({id: 'turtlebot.pushButton', default: '[TURTLEBOT_BUTTON] のボタンが押された時'}),
-                        blockType: BlockType.HAT,
-                        arguments: { TURTLEBOT_BUTTON: {type:ArgumentType.STRING, menu:'TURTLEBOT_BUTTON', defaultValue:"0"}}
-                    },
-                    {
-                        opcode: 'pubLED',
-                        text: formatMessage({id: 'turtlebot.pubLED', default: 'LEDを [TURTLEBOT_LED] にする'}),
-                        blockType: BlockType.COMMAND,
-                        arguments: { TURTLEBOT_LED: {type:ArgumentType.STRING, menu:'TURTLEBOT_LED', defaultValue:"消灯"}}
-                    },      
-                    {
-                        opcode: 'pubOdome_Initialize',
-                        text: formatMessage({id: 'turtlebot.pubOdome_Initialize', default: 'TurtleBotの位置と角度の記録を初期化'}),
-                        blockType: BlockType.COMMAND,
-                        arguments: {}
-                    },                                
-                // {
-                //     opcode: 'sendMessage',
-                //     blockType: BlockType.COMMAND,
-                //     text: 'debug [msg] を送信',
-                //     arguments: {
-                //         msg: { type: ArgumentType.STRING, defaultValue: 'Hello' }
-                //     }
-                // },
-                // {
-                //     opcode: 'getLastMessage',
-                //     blockType: BlockType.REPORTER,
-                //     text: '受信したメッセージ'
-                // },
-                // {
-                //     opcode: 'clearLastMessage',
-                //     blockType: BlockType.COMMAND,
-                //     text: '受信メッセージをクリア'
-                // },
-                // --- /unity/order 送信 + /unity/response 待機 ---
                 {
                     opcode: 'pubGo_straight',
                     blockType: BlockType.COMMAND,
@@ -178,10 +134,109 @@ class Scratch3TurtleBot {
                     }
                 },
                 {
-                    opcode: 'getCamera',
+                    opcode: 'subQrrecod',
                     blockType: BlockType.REPORTER,
                     text: 'QRコードの言葉'
                 },
+                {
+                    opcode: 'subImageColor',
+                    blockType: BlockType.REPORTER,
+                    text: 'カメラの画像の枠内の色',
+                    arguments: {}
+                },
+                {
+                    opcode: 'subImageR',
+                    blockType: BlockType.REPORTER,
+                    text: 'redチャンネルの値',
+                    arguments: {}
+                },
+                {
+                    opcode: 'subImageG',
+                    blockType: BlockType.REPORTER,
+                    text: 'greenチャンネルの値',
+                    arguments: {}
+                },
+                {
+                    opcode: 'subImageB',
+                    blockType: BlockType.REPORTER,
+                    text: 'blueチャンネルの値',
+                    arguments: {}
+                },
+                    {
+                    opcode: 'setROSIP',
+                    text: formatMessage({id: 'turtlebot.setROSIP', default: '[TURTLEBOT_NAME] に接続する(未実装)'}),
+                    blockType: BlockType.COMMAND,
+                    arguments: { TURTLEBOT_NAME: {type:ArgumentType.STRING, menu:'TURTLEBOT_NAME', defaultValue:"TurtleBot"}}
+                    },
+                    {
+                    opcode: 'closeROSIP',
+                    text: formatMessage({id: 'turtlebot.closeROSIP', default: '[TURTLEBOT_NAME] を切断する(未実装)'}),
+                    blockType: BlockType.COMMAND,
+                    arguments: { TURTLEBOT_NAME: {type:ArgumentType.STRING, menu:'TURTLEBOT_NAME', defaultValue:"TurtleBot"}}
+                    },
+                    {
+                        opcode: 'stopMotion',
+                        text: formatMessage({id: 'turtlebot.stopMotion', default: 'TurtleBotの動きを止める(未実装)'}),
+                        blockType: BlockType.COMMAND,
+                        arguments: {}
+                    },  
+                    {
+                        opcode: 'pubLED',
+                        text: formatMessage({id: 'turtlebot.pubLED', default: 'LEDを [TURTLEBOT_LED] にする(未実装)'}),
+                        blockType: BlockType.COMMAND,
+                        arguments: { TURTLEBOT_LED: {type:ArgumentType.STRING, menu:'TURTLEBOT_LED', defaultValue:"消灯"}}
+                    },
+                    {
+                        opcode: 'pubSound',
+                        text: formatMessage({id: 'turtlebot.pubSound', default: '[TURTLEBOT_SOUND] のブザー(未実装)'}),
+                        blockType: BlockType.COMMAND,
+                        arguments: { TURTLEBOT_SOUND: {type:ArgumentType.STRING, menu:'TURTLEBOT_SOUND', defaultValue:"スイッチON"}}
+                    },
+                    {
+                        opcode: 'pubOdome_Initialize',
+                        text: formatMessage({id: 'turtlebot.pubOdome_Initialize', default: 'TurtleBotの位置と角度の記録を初期化(未実装)'}),
+                        blockType: BlockType.COMMAND,
+                        arguments: {}
+                    },                                
+                // {
+                //     opcode: 'sendMessage',
+                //     blockType: BlockType.COMMAND,
+                //     text: 'debug [msg] を送信',
+                //     arguments: {
+                //         msg: { type: ArgumentType.STRING, defaultValue: 'Hello' }
+                //     }
+                // },
+                // {
+                //     opcode: 'getLastMessage',
+                //     blockType: BlockType.REPORTER,
+                //     text: '受信したメッセージ'
+                // },
+                // {
+                //     opcode: 'clearLastMessage',
+                //     blockType: BlockType.COMMAND,
+                //     text: '受信メッセージをクリア'
+                // },
+                // --- /unity/order 送信 + /unity/response 待機 ---
+
+                {
+                    opcode: 'subRobotPoseX',
+                    blockType: BlockType.REPORTER,
+                    text: 'TurtleBotのX座標(未実装)',
+                    arguments: {}
+                },
+                {
+                    opcode: 'subRobotPoseY',
+                    blockType: BlockType.REPORTER,
+                    text: 'TurtleBotのY座標(未実装)',
+                    arguments: {}
+                },
+                {
+                    opcode: 'subRobotAngle',
+                    blockType: BlockType.REPORTER,
+                    text: 'TurtleBotの角度(未実装)',
+                    arguments: {}
+                },
+
                 // --- /unity/order 即時送信 ---
                 // {
                 //     opcode: 'sendOpen',
@@ -204,7 +259,13 @@ class Scratch3TurtleBot {
                 //     text: 'アームを下げる'
                 // }
 
-            ]
+            ],
+            menus: {
+                TURTLEBOT_NAME: ['TurtleBot', 'TurtleBot_1', 'TurtleBot_2', 'TurtleBot_3', 'TurtleBot_4', 'TurtleBot_5', 'TurtleBot_6', 'TurtleBot_7', 'TurtleBot_8', 'TurtleBot_9', 'TurtleBot_10', 'TurtleBot_11', 'TurtleBot_test'],
+                TURTLEBOT_LED: ['消灯', '赤', '黄', '緑'],
+                TURTLEBOT_SOUND: ['スイッチON', 'スイッチOFF', '充電中', 'ボタン', 'エラー', '休憩', '驚き'],
+                TURTLEBOT_BUTTON: ['0', '1', '2']
+            }
         };
     }
 
@@ -226,8 +287,8 @@ class Scratch3TurtleBot {
     //     this.lastReply = '';
     // }
 
-    getCamera() {
-        return this.lastCamera || '';
+    subQrrecod() {
+        return this.lastQrrecod || '';
     }
 
     // /unity/order に送信して /unity/response を待つ
@@ -260,12 +321,12 @@ class Scratch3TurtleBot {
     }
 
     pubGo_straight(args, util) {
-        const value = Cast.toNumber(args.VALUE);
+        const value = Cast.toNumber(args.GO_STRAIGHT);
         return this._sendAndWait(`move:${value}`, util);
     }
 
     pubAngle(args, util) {
-        const value = Cast.toNumber(args.VALUE);
+        const value = Cast.toNumber(args.TURTLEBOT_ANGLE);
         return this._sendAndWait(`turn:${value}`, util);
     }
 
@@ -301,27 +362,63 @@ class Scratch3TurtleBot {
     //     return this._sendNow('down', util);
     // }
 
+    // ここから
     setROSIP(args, util) {
-        pass;
+        // TODO: [TURTLEBOT_NAME] に接続する処理
     }
+
     closeROSIP(args, util) {
-        pass;
+        // TODO: [TURTLEBOT_NAME] を切断する処理
     }
+
     stopMotion(args, util) {
-        pass;
+        // TODO: TurtleBotの動きを止める処理
     }
-    setROSIP(args, util) {
-        pass;
+
+    pubLED(args, util) {
+        // TODO: LEDを [TURTLEBOT_LED] にする処理
     }
-    setROSIP(args, util) {
-        pass;
+
+    pubOdome_Initialize(args, util) {
+        // TODO: TurtleBotの位置と角度の記録を初期化する処理
     }
-    setROSIP(args, util) {
-        pass;
+
+    pubSound(args, util) {
+        // TODO: [TURTLEBOT_SOUND] のブザーを鳴らす処理
     }
-    setROSIP(args, util) {
-        pass;
+
+    subRobotPoseX(args, util) {
+        // TODO: TurtleBotのX座標を返す処理
     }
+
+    subRobotPoseY(args, util) {
+        // TODO: TurtleBotのY座標を返す処理
+    }
+
+    subRobotAngle(args, util) {
+        // TODO: TurtleBotの角度を返す処理
+    }
+
+    subImageColor() {
+        return this.lastImageColor || '';
+    }
+
+    subImageR() {
+        if (!this.lastImageColor) return '';
+        return ['赤', '紫', '黄'].includes(this.lastImageColor) ? 255 : 0;
+    }
+
+    subImageG() {
+        if (!this.lastImageColor) return '';
+        return ['緑', '黄', '水'].includes(this.lastImageColor) ? 255 : 0;
+    }
+
+    subImageB() {
+        if (!this.lastImageColor) return '';
+        return ['青', '水', '紫'].includes(this.lastImageColor) ? 255 : 0;
+    }
+    // ここまで
+
 }
 
 module.exports = Scratch3TurtleBot;
